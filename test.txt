@@ -1,0 +1,576 @@
+local RunService = game:GetService("RunService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local FruitSystem = {}
+
+-- ============================================================
+-- CONFIG
+-- ============================================================
+local Config = {
+	MenuTitle = "Võ lâm anh script admin",
+	LogoImageId = "rbxassetid://100694617161270", -- thay 0 bằng ID ảnh logo đã upload
+	MaxLevel = 2550,
+	StartingBeli = 5000,
+	RollCost = 2500,
+	RollCooldown = 2,
+	AutoSaveInterval = 60,
+	DataStoreName = "FruitProfiles_v1",
+	AdminUserIds = { 0 }, -- thay 0 bằng UserId của mày
+	WelcomeNotice = "Chào mừng đến Võ lâm anh script admin! Bấm M để ẩn/hiện menu.",
+	MaxNotices = 20,
+	MaxNoticeLength = 200,
+}
+
+Config.Rarities = {
+	{ Name = "Common",    Weight = 55, Color = Color3.fromRGB(190, 190, 190) },
+	{ Name = "Uncommon",  Weight = 25, Color = Color3.fromRGB(90, 200, 90)   },
+	{ Name = "Rare",      Weight = 12, Color = Color3.fromRGB(70, 130, 255)  },
+	{ Name = "Legendary", Weight = 6,  Color = Color3.fromRGB(190, 80, 255)  },
+	{ Name = "Mythical",  Weight = 2,  Color = Color3.fromRGB(255, 70, 70)   },
+}
+
+-- Ability types: "Projectile", "Dash", "Blast"
+Config.Fruits = {
+	Spark = {
+		Rarity = "Common", Color = Color3.fromRGB(255, 240, 120),
+		Abilities = {
+			{ Name = "Spark Shot", Key = Enum.KeyCode.Z, Type = "Projectile", Cooldown = 2, Damage = 14, Speed = 110, Range = 100, BlastRadius = 5, UnlockLevel = 1 },
+			{ Name = "Flash Step", Key = Enum.KeyCode.X, Type = "Dash",       Cooldown = 5, Power = 85,                                      UnlockLevel = 10 },
+			{ Name = "Overload",   Key = Enum.KeyCode.C, Type = "Blast",      Cooldown = 9, Damage = 28, Radius = 16,                        UnlockLevel = 25 },
+		},
+	},
+	Flame = {
+		Rarity = "Uncommon", Color = Color3.fromRGB(255, 120, 30),
+		Abilities = {
+			{ Name = "Fire Bolt",     Key = Enum.KeyCode.Z, Type = "Projectile", Cooldown = 2.5, Damage = 22, Speed = 95, Range = 90, BlastRadius = 7, UnlockLevel = 1 },
+			{ Name = "Blaze Dash",    Key = Enum.KeyCode.X, Type = "Dash",       Cooldown = 6,   Power = 95,                                         UnlockLevel = 10 },
+			{ Name = "Inferno Burst", Key = Enum.KeyCode.C, Type = "Blast",      Cooldown = 10,  Damage = 45, Radius = 22,                           UnlockLevel = 25 },
+		},
+	},
+	Ice = {
+		Rarity = "Rare", Color = Color3.fromRGB(150, 220, 255),
+		Abilities = {
+			{ Name = "Ice Lance",     Key = Enum.KeyCode.Z, Type = "Projectile", Cooldown = 2.5, Damage = 26, Speed = 130, Range = 120, BlastRadius = 6, UnlockLevel = 1 },
+			{ Name = "Glacier Slide", Key = Enum.KeyCode.X, Type = "Dash",       Cooldown = 7,   Power = 100,                                          UnlockLevel = 15 },
+			{ Name = "Absolute Zero", Key = Enum.KeyCode.C, Type = "Blast",      Cooldown = 12,  Damage = 60, Radius = 26,                             UnlockLevel = 30 },
+		},
+	},
+	Quake = {
+		Rarity = "Legendary", Color = Color3.fromRGB(220, 200, 255),
+		Abilities = {
+			{ Name = "Tremor Orb",   Key = Enum.KeyCode.Z, Type = "Projectile", Cooldown = 3,  Damage = 40, Speed = 80, Range = 80, BlastRadius = 12, UnlockLevel = 1 },
+			{ Name = "Fault Leap",   Key = Enum.KeyCode.X, Type = "Dash",       Cooldown = 6,  Power = 110,                                         UnlockLevel = 20 },
+			{ Name = "World Shaker", Key = Enum.KeyCode.C, Type = "Blast",      Cooldown = 14, Damage = 90, Radius = 34,                            UnlockLevel = 40 },
+		},
+	},
+	Dark = {
+		Rarity = "Mythical", Color = Color3.fromRGB(60, 20, 90),
+		Abilities = {
+			{ Name = "Void Sphere", Key = Enum.KeyCode.Z, Type = "Projectile", Cooldown = 3,  Damage = 55, Speed = 100, Range = 110, BlastRadius = 14, UnlockLevel = 1 },
+			{ Name = "Shadow Warp", Key = Enum.KeyCode.X, Type = "Dash",       Cooldown = 5,  Power = 130,                                          UnlockLevel = 20 },
+			{ Name = "Black Hole",  Key = Enum.KeyCode.C, Type = "Blast",      Cooldown = 16, Damage = 130, Radius = 40,                            UnlockLevel = 40 },
+		},
+	},
+}
+
+function Config.XPForLevel(level)
+	return math.floor(100 * level ^ 1.4)
+end
+
+function Config.GetRarity(name)
+	for _, r in ipairs(Config.Rarities) do
+		if r.Name == name then return r end
+	end
+end
+
+function Config.PickFruit()
+	local total = 0
+	for _, r in ipairs(Config.Rarities) do total += r.Weight end
+
+	local roll, picked = math.random() * total, Config.Rarities[1]
+	for _, r in ipairs(Config.Rarities) do
+		roll -= r.Weight
+		if roll <= 0 then picked = r break end
+	end
+
+	local pool = {}
+	for name, fruit in pairs(Config.Fruits) do
+		if fruit.Rarity == picked.Name then table.insert(pool, name) end
+	end
+	if #pool == 0 then
+		for name in pairs(Config.Fruits) do table.insert(pool, name) end
+	end
+	return pool[math.random(#pool)]
+end
+
+FruitSystem.Config = Config
+
+-- ============================================================
+-- SERVER
+-- ============================================================
+local function startServer()
+	local Players = game:GetService("Players")
+	local DataStoreService = game:GetService("DataStoreService")
+	local TweenService = game:GetService("TweenService")
+	local Debris = game:GetService("Debris")
+	local TextService = game:GetService("TextService")
+	local ServerStorage = game:GetService("ServerStorage")
+
+	local Store = DataStoreService:GetDataStore(Config.DataStoreName)
+	local KeyCfg = require(ServerStorage:WaitForChild("ServerKeys"))
+
+	-- ---------- Remotes ----------
+	local Remotes = Instance.new("Folder")
+	Remotes.Name = "FruitRemotes"
+
+	local function newRemote(class, name)
+		local r = Instance.new(class)
+		r.Name = name
+		r.Parent = Remotes
+		return r
+	end
+
+	local UseAbility = newRemote("RemoteEvent", "UseAbility")
+	local RollFruit = newRemote("RemoteFunction", "RollFruit")
+	local SyncEvent = newRemote("RemoteEvent", "Sync")
+	local Notify = newRemote("RemoteEvent", "Notify")
+	local PostNotice = newRemote("RemoteEvent", "PostNotice")
+	local SubmitKey = newRemote("RemoteFunction", "SubmitKey")
+	local Ready = newRemote("RemoteEvent", "Ready")
+
+	Remotes.Parent = ReplicatedStorage
+
+	local Profiles = {}
+	local ClientReady = {}
+
+	local DEFAULT_DATA = {
+		Level = 1,
+		XP = 0,
+		Beli = Config.StartingBeli,
+		Fruit = nil,
+		KeyVersion = 0,
+	}
+
+	local function isUnlocked(profile)
+		return profile ~= nil and profile.Data.KeyVersion == KeyCfg.Version
+	end
+
+	local function isAdmin(player)
+		return table.find(Config.AdminUserIds, player.UserId) ~= nil
+	end
+
+	-- ---------- Data ----------
+	local function reconcile(data)
+		for k, v in pairs(DEFAULT_DATA) do
+			if data[k] == nil then data[k] = v end
+		end
+		if data.Fruit and not Config.Fruits[data.Fruit] then data.Fruit = nil end
+		return data
+	end
+
+	local function loadData(player)
+		local key = "P_" .. player.UserId
+		for attempt = 1, 3 do
+			local ok, result = pcall(Store.GetAsync, Store, key)
+			if ok then return reconcile(result or {}) end
+			warn(("Load failed (%d/3) for %s: %s"):format(attempt, player.Name, tostring(result)))
+			task.wait(2 ^ attempt)
+		end
+		return nil
+	end
+
+	local function saveData(player)
+		local profile = Profiles[player]
+		if not profile or profile.Saving then return end
+		profile.Saving = true
+		local key = "P_" .. player.UserId
+		local snapshot = table.clone(profile.Data)
+		local ok, err = pcall(Store.UpdateAsync, Store, key, function()
+			return snapshot
+		end)
+		if not ok then warn("Save failed for " .. player.Name .. ": " .. tostring(err)) end
+		profile.Saving = false
+	end
+
+	local function sync(player)
+		local profile = Profiles[player]
+		if not profile or not ClientReady[player] then return end
+		local d = profile.Data
+		SyncEvent:FireClient(player, {
+			Level = d.Level,
+			XP = d.XP,
+			XPNeeded = Config.XPForLevel(d.Level),
+			Beli = d.Beli,
+			Fruit = d.Fruit,
+			Unlocked = isUnlocked(profile),
+		})
+	end
+
+	-- ---------- Progression ----------
+	local function addXP(player, amount)
+		local profile = Profiles[player]
+		if not profile then return end
+		local d = profile.Data
+		if d.Level >= Config.MaxLevel then return end
+
+		d.XP += amount
+		while d.Level < Config.MaxLevel and d.XP >= Config.XPForLevel(d.Level) do
+			d.XP -= Config.XPForLevel(d.Level)
+			d.Level += 1
+			d.Beli += 250
+		end
+		if d.Level >= Config.MaxLevel then d.XP = 0 end
+		sync(player)
+	end
+
+	local function awardKill(player, humanoid)
+		if Players:GetPlayerFromCharacter(humanoid.Parent) then return end -- không farm PvP
+		local xp = humanoid:GetAttribute("XPReward") or math.floor(humanoid.MaxHealth * 0.25)
+		local beli = humanoid:GetAttribute("BeliReward") or math.floor(xp * 0.5)
+		local profile = Profiles[player]
+		if profile then profile.Data.Beli += beli end
+		addXP(player, xp)
+	end
+
+	local function scaledDamage(profile, base)
+		return base * (1 + profile.Data.Level * 0.01)
+	end
+
+	-- ---------- Combat ----------
+	local function damageHumanoid(player, humanoid, amount)
+		if humanoid.Health <= 0 then return end
+		humanoid:TakeDamage(amount)
+		if humanoid.Health <= 0 then awardKill(player, humanoid) end
+	end
+
+	local function areaDamage(player, profile, center, radius, baseDamage)
+		local params = OverlapParams.new()
+		params.FilterType = Enum.RaycastFilterType.Exclude
+		params.FilterDescendantsInstances = { player.Character }
+
+		local seen = {}
+		for _, part in ipairs(workspace:GetPartBoundsInRadius(center, radius, params)) do
+			local model = part:FindFirstAncestorOfClass("Model")
+			local hum = model and model:FindFirstChildOfClass("Humanoid")
+			if hum and not seen[hum] then
+				seen[hum] = true
+				damageHumanoid(player, hum, scaledDamage(profile, baseDamage))
+			end
+		end
+	end
+
+	local function visualBurst(position, radius, color)
+		local orb = Instance.new("Part")
+		orb.Shape = Enum.PartType.Ball
+		orb.Material = Enum.Material.Neon
+		orb.Color = color
+		orb.Anchored, orb.CanCollide, orb.CanQuery, orb.CanTouch = true, false, false, false
+		orb.Transparency = 0.2
+		orb.Size = Vector3.one
+		orb.Position = position
+		orb.Parent = workspace
+		TweenService:Create(orb, TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			Size = Vector3.one * radius * 2,
+			Transparency = 1,
+		}):Play()
+		Debris:AddItem(orb, 0.5)
+	end
+
+	local Handlers = {}
+
+	function Handlers.Projectile(player, profile, fruit, ability, hrp, dir)
+		local part = Instance.new("Part")
+		part.Shape = Enum.PartType.Ball
+		part.Material = Enum.Material.Neon
+		part.Color = fruit.Color
+		part.Size = Vector3.one * math.max(2, ability.BlastRadius * 0.4)
+		part.Anchored, part.CanCollide, part.CanQuery, part.CanTouch = true, false, false, false
+		part.Position = hrp.Position + dir * 3 + Vector3.new(0, 1, 0)
+		part.Parent = workspace
+
+		local params = RaycastParams.new()
+		params.FilterType = Enum.RaycastFilterType.Exclude
+		params.FilterDescendantsInstances = { player.Character, part }
+
+		local traveled = 0
+		local conn
+		conn = RunService.Heartbeat:Connect(function(dt)
+			if not part.Parent then conn:Disconnect() return end
+			local step = dir * ability.Speed * dt
+			local result = workspace:Raycast(part.Position, step, params)
+			if result then
+				conn:Disconnect()
+				part:Destroy()
+				visualBurst(result.Position, ability.BlastRadius, fruit.Color)
+				areaDamage(player, profile, result.Position, ability.BlastRadius, ability.Damage)
+				return
+			end
+			part.Position += step
+			traveled += step.Magnitude
+			if traveled >= ability.Range then
+				conn:Disconnect()
+				part:Destroy()
+			end
+		end)
+	end
+
+	function Handlers.Dash(player, profile, fruit, ability, hrp, dir)
+		local flat = Vector3.new(dir.X, 0, dir.Z)
+		if flat.Magnitude < 0.01 then flat = hrp.CFrame.LookVector end
+		hrp.AssemblyLinearVelocity = flat.Unit * ability.Power + Vector3.new(0, 12, 0)
+		visualBurst(hrp.Position, 6, fruit.Color)
+	end
+
+	function Handlers.Blast(player, profile, fruit, ability, hrp)
+		visualBurst(hrp.Position, ability.Radius, fruit.Color)
+		areaDamage(player, profile, hrp.Position, ability.Radius, ability.Damage)
+	end
+
+	UseAbility.OnServerEvent:Connect(function(player, slot, aimDir)
+		local profile = Profiles[player]
+		if not profile or not profile.Data.Fruit then return end
+		if not isUnlocked(profile) then return end
+		if typeof(slot) ~= "number" or slot % 1 ~= 0 then return end
+
+		local fruit = Config.Fruits[profile.Data.Fruit]
+		local ability = fruit and fruit.Abilities[slot]
+		if not ability then return end
+		if profile.Data.Level < ability.UnlockLevel then return end
+
+		local now = os.clock()
+		if (profile.Cooldowns[slot] or 0) > now then return end
+
+		local char = player.Character
+		local hrp = char and char:FindFirstChild("HumanoidRootPart")
+		local hum = char and char:FindFirstChildOfClass("Humanoid")
+		if not hrp or not hum or hum.Health <= 0 then return end
+
+		if typeof(aimDir) ~= "Vector3" or aimDir.Magnitude ~= aimDir.Magnitude
+			or aimDir.Magnitude < 0.01 or aimDir.Magnitude == math.huge then
+			aimDir = hrp.CFrame.LookVector
+		end
+
+		profile.Cooldowns[slot] = now + ability.Cooldown
+		Handlers[ability.Type](player, profile, fruit, ability, hrp, aimDir.Unit)
+	end)
+
+	RollFruit.OnServerInvoke = function(player)
+		local profile = Profiles[player]
+		if not profile then return false, "Đang tải dữ liệu..." end
+		if not isUnlocked(profile) then return false, "Chưa mở khóa bằng key" end
+
+		local now = os.clock()
+		if now - profile.LastRoll < Config.RollCooldown then return false, "Từ từ thôi" end
+		if profile.Data.Beli < Config.RollCost then return false, "Không đủ Beli" end
+
+		profile.LastRoll = now
+		profile.Data.Beli -= Config.RollCost
+		profile.Data.Fruit = Config.PickFruit()
+		table.clear(profile.Cooldowns)
+		sync(player)
+		return true, profile.Data.Fruit
+	end
+
+	-- ---------- Notices ----------
+	local Notices = {
+		{ Text = Config.WelcomeNotice, Author = "Hệ thống", Time = os.time() },
+	}
+	local lastPost = {}
+
+	local function pushNotice(text, author)
+		if typeof(text) ~= "string" or not utf8.len(text) then return end
+		local cut = utf8.offset(text, Config.MaxNoticeLength + 1)
+		if cut then text = string.sub(text, 1, cut - 1) end
+
+		local notice = { Text = text, Author = author or "Hệ thống", Time = os.time() }
+		table.insert(Notices, notice)
+		if #Notices > Config.MaxNotices then table.remove(Notices, 1) end
+		Notify:FireAllClients({ Kind = "New", Notice = notice })
+	end
+	FruitSystem.Announce = pushNotice -- require(FruitSystem).Announce("nội dung", "Tên")
+
+	PostNotice.OnServerEvent:Connect(function(player, text)
+		if not isAdmin(player) then return end
+		if not isUnlocked(Profiles[player]) then return end
+		if typeof(text) ~= "string" then return end
+		text = text:match("^%s*(.-)%s*$")
+		if text == "" then return end
+
+		local now = os.clock()
+		if now - (lastPost[player] or 0) < 3 then return end
+		lastPost[player] = now
+
+		local ok, filtered = pcall(function()
+			return TextService:FilterStringAsync(text, player.UserId):GetNonChatStringForBroadcastAsync()
+		end)
+		if not ok or filtered == "" then return end
+
+		pushNotice(filtered, player.DisplayName)
+	end)
+
+	-- ---------- Server Key ----------
+	SubmitKey.OnServerInvoke = function(player, key)
+		local profile = Profiles[player]
+		if not profile then return false, "Đang tải dữ liệu..." end
+		if isUnlocked(profile) then return true, "Đã mở khóa" end
+
+		local now = os.clock()
+		if profile.LockedUntil > now then
+			return false, ("Bị khóa, thử lại sau %d giây"):format(math.ceil(profile.LockedUntil - now))
+		end
+
+		if typeof(key) ~= "string" or #key > 64 then return false, "Key không hợp lệ" end
+		key = key:match("^%s*(.-)%s*$")
+
+		if KeyCfg.Keys[key] then
+			profile.Data.KeyVersion = KeyCfg.Version
+			profile.Fails = 0
+			sync(player)
+			return true, "Mở khóa thành công"
+		end
+
+		profile.Fails += 1
+		if profile.Fails >= KeyCfg.MaxAttempts then
+			profile.Fails = 0
+			profile.LockedUntil = now + KeyCfg.LockSeconds
+			return false, "Sai quá nhiều lần, bị khóa tạm thời"
+		end
+		return false, ("Sai key (%d/%d)"):format(profile.Fails, KeyCfg.MaxAttempts)
+	end
+
+	-- ---------- Lifecycle ----------
+	local function sendInit(player)
+		local profile = Profiles[player]
+		if not profile or not ClientReady[player] then return end
+		sync(player)
+		Notify:FireClient(player, { Kind = "Init", History = Notices, IsAdmin = isAdmin(player) })
+	end
+
+	Ready.OnServerEvent:Connect(function(player)
+		ClientReady[player] = true
+		sendInit(player)
+	end)
+
+	local function onPlayerAdded(player)
+		local data = loadData(player)
+		if not data then
+			player:Kick("Không tải được dữ liệu. Vào lại sau một phút.")
+			return
+		end
+		if player.Parent ~= Players then return end
+
+		Profiles[player] = {
+			Data = data,
+			Cooldowns = {},
+			LastRoll = 0,
+			Saving = false,
+			Fails = 0,
+			LockedUntil = 0,
+		}
+		sendInit(player)
+	end
+
+	Players.PlayerAdded:Connect(onPlayerAdded)
+	for _, p in ipairs(Players:GetPlayers()) do task.spawn(onPlayerAdded, p) end
+
+	Players.PlayerRemoving:Connect(function(player)
+		saveData(player)
+		lastPost[player] = nil
+		ClientReady[player] = nil
+		Profiles[player] = nil
+	end)
+
+	task.spawn(function()
+		while true do
+			task.wait(Config.AutoSaveInterval)
+			for _, player in ipairs(Players:GetPlayers()) do
+				task.spawn(saveData, player)
+			end
+		end
+	end)
+
+	game:BindToClose(function()
+		for _, player in ipairs(Players:GetPlayers()) do
+			task.spawn(saveData, player)
+		end
+		task.wait(3)
+	end)
+end
+
+-- ============================================================
+-- CLIENT
+-- ============================================================
+local function startClient()
+	local Players = game:GetService("Players")
+	local UserInputService = game:GetService("UserInputService")
+	local TweenService = game:GetService("TweenService")
+	local ContentProvider = game:GetService("ContentProvider")
+
+	local player = Players.LocalPlayer
+	local mouse = player:GetMouse()
+
+	local Remotes = ReplicatedStorage:WaitForChild("FruitRemotes")
+	local UseAbility = Remotes:WaitForChild("UseAbility")
+	local RollFruit = Remotes:WaitForChild("RollFruit")
+	local SyncEvent = Remotes:WaitForChild("Sync")
+	local Notify = Remotes:WaitForChild("Notify")
+	local PostNotice = Remotes:WaitForChild("PostNotice")
+	local SubmitKey = Remotes:WaitForChild("SubmitKey")
+	local Ready = Remotes:WaitForChild("Ready")
+
+	local state = { Level = 1, XP = 0, XPNeeded = 100, Beli = 0, Fruit = nil, Unlocked = false }
+	local cooldownEnd = {}
+	local slotFrames = {}
+	local firstSync = true
+	local isAdmin = false
+	local unread = 0
+
+	local PURPLE = Color3.fromRGB(110, 70, 220)
+	local DARK = Color3.fromRGB(20, 20, 28)
+	local GOLD = Color3.fromRGB(255, 220, 80)
+	local RED = Color3.fromRGB(255, 60, 60)
+
+	-- ---------- Menu chính ----------
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "FruitHUD"
+	gui.ResetOnSpawn = false
+	gui.Parent = player:WaitForChild("PlayerGui")
+
+	local panel = Instance.new("Frame")
+	panel.Name = "MainMenu"
+	panel.Size = UDim2.fromOffset(290, 184)
+	panel.Position = UDim2.new(0, 16, 1, -200)
+	panel.BackgroundColor3 = DARK
+	panel.BackgroundTransparency = 0.1
+	panel.BorderSizePixel = 0
+	panel.Active = true
+	panel.Parent = gui
+	Instance.new("UICorner", panel).CornerRadius = UDim.new(0, 10)
+
+	local panelStroke = Instance.new("UIStroke")
+	panelStroke.Color = Color3.fromRGB(150, 90, 255)
+	panelStroke.Thickness = 1.5
+	panelStroke.Parent = panel
+
+	local titleBar = Instance.new("Frame")
+	titleBar.Name = "TitleBar"
+	titleBar.Size = UDim2.new(1, 0, 0, 32)
+	titleBar.BackgroundColor3 = PURPLE
+	titleBar.BorderSizePixel = 0
+	titleBar.Parent = panel
+	Instance.new("UICorner", titleBar).CornerRadius = UDim.new(0, 10)
+
+	local titleFix = Instance.new("Frame")
+	titleFix.Size = UDim2.new(1, 0, 0, 10)
+	titleFix.Position = UDim2.new(0, 0, 1, -10)
+	titleFix.BackgroundColor3 = PURPLE
+	titleFix.BorderSizePixel = 0
+	titleFix.Parent = titleBar
+
+	local titleLabel = Instance.new("TextLabel")
+	titleLabel.BackgroundTransparency = 1
+	titleLabel.Size = UDim2.new(1, -78, 1, 0)
+	titleLabel.Position = UDim2.fromOffset(12, 0)
+	titleLabel.Font = Enum.Font.SourceSansBold -- font này đủ dấu tiếng Việt
+	titleLabel.TextSize = 17
+	titleLabel.TextColor3 = Color3.new
